@@ -1,59 +1,149 @@
 import { useEffect, useState } from "react";
-import { supabase } from "@/integrations/supabase/client";
+import api from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
-import { Check, Clock } from "lucide-react";
-import type { Tables } from "@/integrations/supabase/types";
-
-type MenuItem = Tables<"menu_items">;
+import { Check, Clock, PlusCircle, Pencil, Trash2, Upload } from "lucide-react";
+import type { MenuItem } from "@/types";
+import { io } from "socket.io-client";
+import AddMenuItem from "@/components/AddMenuItem";
 
 export default function ChefDashboard() {
   const [orders, setOrders] = useState<any[]>([]);
   const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [editingItem, setEditingItem] = useState<MenuItem | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editDescription, setEditDescription] = useState("");
+  const [editPrice, setEditPrice] = useState("");
+  const [editCategory, setEditCategory] = useState("");
+  const [editIngredients, setEditIngredients] = useState("");
+  const [editImageFile, setEditImageFile] = useState<File | null>(null);
   const { toast } = useToast();
 
   const fetchOrders = async () => {
-    const { data } = await supabase
-      .from("orders")
-      .select("*, order_items(*, menu_items(name))")
-      .in("status", ["paid", "preparing"])
-      .order("created_at", { ascending: true });
-    setOrders(data ?? []);
+    try {
+      const { data } = await api.get("/orders");
+      // Filter for paid, preparing, and ready orders
+      const filtered = data.filter((o: any) => ["paid", "preparing", "ready"].includes(o.status));
+      setOrders(filtered);
+    } catch (error) {
+      console.error("Failed to fetch orders", error);
+    }
   };
 
   const fetchMenu = async () => {
-    const { data } = await supabase.from("menu_items").select("*").order("category");
-    setMenuItems(data ?? []);
+    try {
+      const { data } = await api.get("/menu");
+      setMenuItems(data);
+    } catch (error) {
+      console.error("Failed to fetch menu", error);
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => {
     fetchOrders();
     fetchMenu();
 
-    const channel = supabase
-      .channel("chef-orders")
-      .on("postgres_changes", { event: "*", schema: "public", table: "orders" }, () => fetchOrders())
-      .subscribe();
+    const socket = io("http://localhost:5000");
 
-    return () => { supabase.removeChannel(channel); };
+    socket.on("new_order", (order: any) => {
+      // Refresh orders or add to list if status matches
+      if (["paid", "preparing", "ready"].includes(order.status)) {
+        // Simple refresh for now to get populated data
+        fetchOrders();
+        toast({ title: "New Order Received!" });
+      }
+    });
+
+    socket.on("order_update", (order: any) => {
+      fetchOrders();
+    });
+
+    return () => {
+      socket.disconnect();
+    };
   }, []);
 
   const updateOrderStatus = async (orderId: string, status: string) => {
-    const { error } = await supabase.from("orders").update({ status }).eq("id", orderId);
-    if (error) toast({ title: "Error", description: error.message, variant: "destructive" });
-    else {
+    try {
+      await api.put(`/orders/${orderId}/status`, { status });
       toast({ title: `Order marked as ${status}` });
+      // Socket will handle update, or we can optimistically update
       fetchOrders();
+    } catch (error: any) {
+      toast({ title: "Error", description: error.response?.data?.error || "Failed", variant: "destructive" });
     }
   };
 
   const toggleAvailability = async (item: MenuItem) => {
-    await supabase.from("menu_items").update({ is_available: !item.is_available }).eq("id", item.id);
-    fetchMenu();
+    try {
+      await api.put(`/menu/${item._id}`, { is_available: !item.is_available });
+      fetchMenu();
+    } catch (error) {
+      toast({ title: "Error", description: "Failed to update item", variant: "destructive" });
+    }
+  };
+
+  const openEditDialog = (item: MenuItem) => {
+    setEditingItem(item);
+    setEditName(item.name);
+    setEditDescription(item.description || "");
+    setEditPrice(item.price.toString());
+    setEditCategory(item.category);
+    setEditIngredients(item.ingredients?.join(", ") || "");
+    setEditImageFile(null);
+  };
+
+  const handleEditSave = async () => {
+    if (!editingItem) return;
+    try {
+      let imageUrl = editingItem.image_url;
+
+      // Upload new image if selected
+      if (editImageFile) {
+        const formData = new FormData();
+        formData.append("file", editImageFile);
+        const { data } = await api.post("/upload", formData, {
+          headers: { "Content-Type": "multipart/form-data" },
+        });
+        imageUrl = `http://localhost:5000${data.filePath}`;
+      }
+
+      await api.put(`/menu/${editingItem._id}`, {
+        name: editName,
+        description: editDescription,
+        price: parseFloat(editPrice),
+        category: editCategory,
+        ingredients: editIngredients.split(",").map(i => i.trim()).filter(Boolean),
+        image_url: imageUrl,
+      });
+      toast({ title: "Menu item updated!" });
+      setEditingItem(null);
+      fetchMenu();
+    } catch (error: any) {
+      toast({ title: "Error", description: error.response?.data?.error || "Failed", variant: "destructive" });
+    }
+  };
+
+  const handleDelete = async (itemId: string) => {
+    if (!confirm("Are you sure you want to delete this item?")) return;
+    try {
+      await api.delete(`/menu/${itemId}`);
+      toast({ title: "Menu item deleted!" });
+      fetchMenu();
+    } catch (error: any) {
+      toast({ title: "Error", description: error.response?.data?.error || "Failed", variant: "destructive" });
+    }
   };
 
   return (
@@ -66,65 +156,149 @@ export default function ChefDashboard() {
             <Clock className="h-4 w-4 mr-1" /> Orders ({orders.length})
           </TabsTrigger>
           <TabsTrigger value="menu">Menu Availability</TabsTrigger>
+          <TabsTrigger value="add-item"><PlusCircle className="h-4 w-4 mr-1" /> Add Item</TabsTrigger>
         </TabsList>
 
         <TabsContent value="orders" className="mt-6">
-          {orders.length === 0 && <p className="text-muted-foreground text-center py-12">No pending orders. 🎉</p>}
-          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-            {orders.map(order => (
-              <Card key={order.id} className="card-shadow border-l-4 border-l-primary">
-                <CardHeader className="pb-2">
-                  <div className="flex items-center justify-between">
-                    <CardTitle className="text-lg">Order #{order.order_number}</CardTitle>
-                    <Badge variant={order.status === "preparing" ? "default" : "secondary"}>
-                      {order.status}
-                    </Badge>
-                  </div>
-                  <p className="text-xs text-muted-foreground">{new Date(order.created_at).toLocaleTimeString()}</p>
-                </CardHeader>
-                <CardContent>
-                  <div className="space-y-1 mb-4">
-                    {order.order_items?.map((oi: any) => (
-                      <div key={oi.id} className="text-sm flex justify-between">
-                        <span className="font-medium">{oi.quantity}x {oi.menu_items?.name}</span>
-                      </div>
-                    ))}
-                  </div>
-                  <div className="flex gap-2">
-                    {order.status === "paid" && (
-                      <Button size="sm" className="w-full" onClick={() => updateOrderStatus(order.id, "preparing")}>
-                        Start Preparing
-                      </Button>
-                    )}
-                    {order.status === "preparing" && (
-                      <Button size="sm" className="w-full bg-success hover:bg-success/90" onClick={() => updateOrderStatus(order.id, "ready")}>
-                        <Check className="mr-1 h-4 w-4" /> Mark Ready
-                      </Button>
-                    )}
-                  </div>
-                </CardContent>
-              </Card>
-            ))}
-          </div>
+          {loading ? (
+            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+              {[...Array(3)].map((_, i) => (
+                <div key={i} className="h-40 w-full rounded-lg bg-muted animate-pulse" />
+              ))}
+            </div>
+          ) : orders.length === 0 ? (
+            <p className="text-muted-foreground text-center py-12">No pending orders. 🎉</p>
+          ) : (
+            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+              {orders.map(order => (
+                <Card key={order._id} className="card-shadow border-l-4 border-l-primary">
+                  <CardHeader className="pb-2">
+                    <div className="flex items-center justify-between">
+                      <CardTitle className="text-lg">Order #{order.order_number}</CardTitle>
+                      <Badge variant={order.status === "preparing" ? "default" : "secondary"}>
+                        {order.status}
+                      </Badge>
+                    </div>
+                    <p className="text-xs text-muted-foreground">{new Date(order.created_at).toLocaleTimeString()}</p>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="space-y-1 mb-4">
+                      {order.items?.map((oi: any) => (
+                        <div key={oi._id || oi.menu_item_id?._id} className="text-sm flex justify-between">
+                          <span className="font-medium">{oi.quantity}x {oi.menu_item_id?.name || "Unknown Item"}</span>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="flex gap-2">
+                      {order.status === "paid" && (
+                        <Button size="sm" className="w-full" onClick={() => updateOrderStatus(order._id, "preparing")}>
+                          Start Preparing
+                        </Button>
+                      )}
+                      {order.status === "preparing" && (
+                        <Button size="sm" className="w-full bg-success hover:bg-success/90" onClick={() => updateOrderStatus(order._id, "ready")}>
+                          <Check className="mr-1 h-4 w-4" /> Mark Ready
+                        </Button>
+                      )}
+                      {order.status === "ready" && (
+                        <Button size="sm" className="w-full bg-secondary hover:bg-secondary/90" onClick={() => updateOrderStatus(order._id, "completed")}>
+                          <Check className="mr-1 h-4 w-4" /> Mark Received
+                        </Button>
+                      )}
+                    </div>
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+          )}
         </TabsContent>
 
         <TabsContent value="menu" className="mt-6">
           <div className="space-y-2">
             {menuItems.map(item => (
-              <div key={item.id} className="flex items-center justify-between p-3 bg-card rounded-lg card-shadow">
-                <div>
-                  <span className="font-medium">{item.name}</span>
-                  <span className="text-sm text-muted-foreground ml-2">({item.category})</span>
+              <div key={item._id} className="flex items-center justify-between p-3 bg-card rounded-lg card-shadow">
+                <div className="flex-1">
+                  <div className="flex items-center gap-2">
+                    <span className="font-medium">{item.name}</span>
+                    <span className="text-sm text-muted-foreground">({item.category})</span>
+                    <span className="text-sm font-semibold text-primary">${item.price}</span>
+                  </div>
+                  {item.description && (
+                    <p className="text-xs text-muted-foreground mt-1">{item.description}</p>
+                  )}
+                  {item.ingredients && item.ingredients.length > 0 && (
+                    <p className="text-xs text-muted-foreground mt-1">
+                      Ingredients: {item.ingredients.join(", ")}
+                    </p>
+                  )}
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="text-sm text-muted-foreground">{item.is_available ? "Available" : "Unavailable"}</span>
                   <Switch checked={item.is_available} onCheckedChange={() => toggleAvailability(item)} />
+                  <Button size="sm" variant="outline" onClick={() => openEditDialog(item)}>
+                    <Pencil className="h-4 w-4" />
+                  </Button>
+                  <Button size="sm" variant="destructive" onClick={() => handleDelete(item._id!)}>
+                    <Trash2 className="h-4 w-4" />
+                  </Button>
                 </div>
               </div>
             ))}
           </div>
         </TabsContent>
+
+        <TabsContent value="add-item" className="mt-6">
+          <div className="max-w-2xl mx-auto">
+            <AddMenuItem onItemAdded={fetchMenu} />
+          </div>
+        </TabsContent>
       </Tabs>
+
+      {/* Edit Dialog */}
+      <Dialog open={!!editingItem} onOpenChange={() => setEditingItem(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Edit Menu Item</DialogTitle>
+            <DialogDescription>Update the details of this menu item.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="edit-name">Name</Label>
+              <Input id="edit-name" value={editName} onChange={e => setEditName(e.target.value)} />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="edit-category">Category</Label>
+              <Input id="edit-category" value={editCategory} onChange={e => setEditCategory(e.target.value)} />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="edit-price">Price ($)</Label>
+              <Input id="edit-price" type="number" step="0.01" value={editPrice} onChange={e => setEditPrice(e.target.value)} />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="edit-description">Description</Label>
+              <Textarea id="edit-description" value={editDescription} onChange={e => setEditDescription(e.target.value)} />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="edit-ingredients">Ingredients (comma separated)</Label>
+              <Input id="edit-ingredients" value={editIngredients} onChange={e => setEditIngredients(e.target.value)} />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="edit-image">Change Image (Optional)</Label>
+              <Input id="edit-image" type="file" accept="image/*" onChange={e => setEditImageFile(e.target.files?.[0] ?? null)} />
+              {editingItem?.image_url && !editImageFile && (
+                <p className="text-xs text-muted-foreground">Current image: {editingItem.image_url.split('/').pop()}</p>
+              )}
+              {editImageFile && (
+                <p className="text-xs text-success">New image selected: {editImageFile.name}</p>
+              )}
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setEditingItem(null)}>Cancel</Button>
+            <Button onClick={handleEditSave}>Save Changes</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

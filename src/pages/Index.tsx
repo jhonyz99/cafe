@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
-import { UtensilsCrossed, ChefHat, CreditCard, Monitor } from "lucide-react";
+import { Coffee, ChefHat, CreditCard, Monitor } from "lucide-react";
 import heroImage from "@/assets/hero-food.jpg";
 
 export default function Index() {
@@ -9,7 +9,7 @@ export default function Index() {
       {/* Hero */}
       <section className="relative overflow-hidden">
         <div className="absolute inset-0">
-          <img src={heroImage} alt="Delicious cafeteria food" className="w-full h-full object-cover" />
+          <img src={heroImage} alt="Delicious cafe food" className="w-full h-full object-cover" />
           <div className="absolute inset-0 bg-gradient-to-r from-foreground/80 to-foreground/40" />
         </div>
         <div className="relative container py-32 md:py-44">
@@ -19,13 +19,13 @@ export default function Index() {
               It's an <span className="text-primary">experience.</span>
             </h1>
             <p className="text-background/80 text-lg mb-8 animate-fade-in">
-              Order your favorite meals, track your order in real-time, and enjoy fresh food from our kitchen.
+              Order your favorite drinks and meals, track your order in real-time, and enjoy fresh food from our kitchen.
             </p>
             <div className="flex gap-4 animate-fade-in">
               <Button size="lg" asChild>
                 <Link to="/menu">View Menu</Link>
               </Button>
-              <Button size="lg" variant="outline" className="border-background/30 text-background hover:bg-background/10" asChild>
+              <Button size="lg" className="bg-gradient-to-r from-primary to-transparent border-0 text-white hover:opacity-90" asChild>
                 <Link to="/auth">Sign In</Link>
               </Button>
             </div>
@@ -38,7 +38,7 @@ export default function Index() {
         <h2 className="text-3xl font-bold text-center mb-12">How it works</h2>
         <div className="grid md:grid-cols-3 gap-8">
           {[
-            { icon: UtensilsCrossed, title: "Browse & Order", desc: "Pick your favorites from our daily menu — single items or full plates." },
+            { icon: Coffee, title: "Browse & Order", desc: "Pick your favorites from our daily menu — single items or full plates." },
             { icon: CreditCard, title: "Pay Your Way", desc: "Use any available payment method or pay cash at the counter." },
             { icon: Monitor, title: "Track & Pickup", desc: "Watch the status screen and hear your order number when it's ready!" },
           ].map(({ icon: Icon, title, desc }) => (

@@ -1,8 +1,12 @@
 import { useEffect, useState } from "react";
-import { supabase } from "@/integrations/supabase/client";
+import api from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Check } from "lucide-react";
+import { io } from "socket.io-client";
+import { useToast } from "@/hooks/use-toast";
 
 const statusColors: Record<string, string> = {
   pending: "bg-muted text-muted-foreground",
@@ -17,28 +21,44 @@ export default function MyOrders() {
   const { user } = useAuth();
   const [orders, setOrders] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const { toast } = useToast();
+
+  const fetchOrders = async () => {
+    if (!user) return;
+    try {
+      const { data } = await api.get("/orders/my-orders");
+      setOrders(data);
+      setLoading(false);
+    } catch (error) {
+      console.error("Failed to fetch orders", error);
+      setLoading(false);
+    }
+  };
+
+  const handleReceived = async (orderId: string) => {
+    try {
+      await api.put(`/orders/${orderId}/status`, { status: "completed" });
+      toast({ title: "Order marked as received! Enjoy your meal!" });
+      fetchOrders();
+    } catch (error: any) {
+      toast({ title: "Error", description: "Failed to update status", variant: "destructive" });
+    }
+  };
 
   useEffect(() => {
-    if (!user) return;
-    supabase
-      .from("orders")
-      .select("*, order_items(*, menu_items(name))")
-      .eq("user_id", user.id)
-      .order("created_at", { ascending: false })
-      .then(({ data }) => {
-        setOrders(data ?? []);
-        setLoading(false);
-      });
+    fetchOrders();
 
-    const channel = supabase
-      .channel("my-orders")
-      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "orders", filter: `user_id=eq.${user.id}` },
-        (payload) => {
-          setOrders(prev => prev.map(o => o.id === payload.new.id ? { ...o, ...payload.new } : o));
-        })
-      .subscribe();
+    const socket = io("http://localhost:5000");
 
-    return () => { supabase.removeChannel(channel); };
+    socket.on("order_update", (updatedOrder: any) => {
+      // Re-fetch to be safe, or update local state if we trust the payload
+      // For simplicity and correctness with population, let's re-fetch
+      fetchOrders();
+    });
+
+    return () => {
+      socket.disconnect();
+    };
   }, [user]);
 
   return (
@@ -48,7 +68,7 @@ export default function MyOrders() {
       {!loading && orders.length === 0 && <p className="text-muted-foreground">No orders yet.</p>}
       <div className="space-y-4">
         {orders.map(order => (
-          <Card key={order.id} className="card-shadow">
+          <Card key={order._id} className="card-shadow">
             <CardContent className="p-4">
               <div className="flex items-center justify-between mb-3">
                 <div>
@@ -60,9 +80,9 @@ export default function MyOrders() {
                 </Badge>
               </div>
               <div className="space-y-1 mb-2">
-                {order.order_items?.map((oi: any) => (
-                  <div key={oi.id} className="flex justify-between text-sm">
-                    <span>{oi.quantity}x {oi.menu_items?.name ?? "Item"}</span>
+                {order.items?.map((oi: any) => (
+                  <div key={oi._id || oi.menu_item_id?._id} className="flex justify-between text-sm">
+                    <span>{oi.quantity}x {oi.menu_item_id?.name ?? "Item"}</span>
                     <span>${(oi.unit_price * oi.quantity).toFixed(2)}</span>
                   </div>
                 ))}
@@ -72,7 +92,12 @@ export default function MyOrders() {
                 <span>${Number(order.total_price).toFixed(2)}</span>
               </div>
               {order.payment_method && (
-                <p className="text-xs text-muted-foreground mt-1">Payment: {order.payment_method}</p>
+                <p className="text-xs text-muted-foreground mt-1 mb-3">Payment: {order.payment_method}</p>
+              )}
+              {order.status === "ready" && (
+                <Button className="w-full bg-success hover:bg-success/90" onClick={() => handleReceived(order._id)}>
+                  <Check className="mr-1 h-4 w-4" /> I have received my order
+                </Button>
               )}
             </CardContent>
           </Card>

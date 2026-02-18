@@ -1,18 +1,27 @@
 import { useState, useEffect, createContext, useContext, ReactNode } from "react";
-import { supabase } from "@/integrations/supabase/client";
-import type { User, Session } from "@supabase/supabase-js";
-import type { Enums } from "@/integrations/supabase/types";
+import api from "@/lib/api";
 
-type AppRole = Enums<"app_role">;
+export interface User {
+  id: string;
+  email: string;
+  full_name?: string;
+  role?: "customer" | "chef" | "cashier" | "admin";
+}
+
+export interface Session {
+  access_token: string;
+  user: User;
+}
 
 interface AuthContextType {
   user: User | null;
   session: Session | null;
-  role: AppRole | null;
+  role: User["role"] | null;
   loading: boolean;
-  signUp: (email: string, password: string, fullName: string) => Promise<{ error: any }>;
-  signIn: (email: string, password: string) => Promise<{ error: any }>;
+  signUp: (email: string, password: string, fullName: string, role?: string) => Promise<{ error: any, user?: User }>;
+  signIn: (email: string, password: string) => Promise<{ error: any, user?: User }>;
   signOut: () => Promise<void>;
+  updateProfile: (data: { full_name?: string, email?: string, password?: string }) => Promise<{ error: any, user?: User }>;
 }
 
 const AuthContext = createContext<AuthContextType | null>(null);
@@ -20,67 +29,75 @@ const AuthContext = createContext<AuthContextType | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [session, setSession] = useState<Session | null>(null);
-  const [role, setRole] = useState<AppRole | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const fetchRole = async (userId: string) => {
-    const { data } = await supabase
-      .from("user_roles")
-      .select("role")
-      .eq("user_id", userId)
-      .maybeSingle();
-    setRole(data?.role ?? null);
-  };
-
   useEffect(() => {
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(
-      async (_event, session) => {
-        setSession(session);
-        setUser(session?.user ?? null);
-        if (session?.user) {
-          setTimeout(() => fetchRole(session.user.id), 0);
-        } else {
-          setRole(null);
+    const initAuth = async () => {
+      const token = localStorage.getItem("token");
+      if (token) {
+        try {
+          const res = await api.get("/auth/me");
+          const userData = res.data;
+          setUser(userData);
+          setSession({ access_token: token, user: userData });
+        } catch (error) {
+          console.error("Failed to fetch user", error);
+          localStorage.removeItem("token");
         }
-        setLoading(false);
-      }
-    );
-
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      setSession(session);
-      setUser(session?.user ?? null);
-      if (session?.user) {
-        fetchRole(session.user.id);
       }
       setLoading(false);
-    });
-
-    return () => subscription.unsubscribe();
+    };
+    initAuth();
   }, []);
 
-  const signUp = async (email: string, password: string, fullName: string) => {
-    const { error } = await supabase.auth.signUp({
-      email,
-      password,
-      options: {
-        data: { full_name: fullName },
-        emailRedirectTo: window.location.origin,
-      },
-    });
-    return { error };
+  const signUp = async (email: string, password: string, fullName: string, role: string = 'customer') => {
+    try {
+      const res = await api.post("/auth/register", { email, password, full_name: fullName, role });
+      const { token, user } = res.data;
+      localStorage.setItem("token", token);
+      setUser(user);
+      setSession({ access_token: token, user });
+      return { error: null, user };
+    } catch (error: any) {
+      return { error: error.response?.data?.error || "Registration failed" };
+    }
   };
 
   const signIn = async (email: string, password: string) => {
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
-    return { error };
+    try {
+      const res = await api.post("/auth/login", { email, password });
+      const { token, user } = res.data;
+      localStorage.setItem("token", token);
+      setUser(user);
+      setSession({ access_token: token, user });
+      return { error: null, user };
+    } catch (error: any) {
+      return { error: error.response?.data?.error || "Login failed" };
+    }
   };
 
   const signOut = async () => {
-    await supabase.auth.signOut();
+    localStorage.removeItem("token");
+    setUser(null);
+    setSession(null);
+  };
+
+  const updateProfile = async (data: { full_name?: string, email?: string, password?: string }) => {
+    try {
+      const res = await api.put("/auth/profile", data);
+      const updatedUser = res.data;
+      setUser(updatedUser);
+      if (session) {
+        setSession({ ...session, user: updatedUser });
+      }
+      return { error: null, user: updatedUser };
+    } catch (error: any) {
+      return { error: error.response?.data?.error || "Update failed" };
+    }
   };
 
   return (
-    <AuthContext.Provider value={{ user, session, role, loading, signUp, signIn, signOut }}>
+    <AuthContext.Provider value={{ user, session, role: user?.role || null, loading, signUp, signIn, signOut, updateProfile }}>
       {children}
     </AuthContext.Provider>
   );

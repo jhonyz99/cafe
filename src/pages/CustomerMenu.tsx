@@ -1,35 +1,83 @@
 import { useEffect, useState } from "react";
-import { supabase } from "@/integrations/supabase/client";
+import api from "@/lib/api";
 import { useCart } from "@/hooks/useCart";
+import { useAuth } from "@/hooks/useAuth";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Plus, ShoppingCart } from "lucide-react";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Plus, ShoppingCart, Utensils } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
-import { Link } from "react-router-dom";
-import type { Tables } from "@/integrations/supabase/types";
-
-type MenuItem = Tables<"menu_items">;
+import { Link, useNavigate } from "react-router-dom";
+import type { MenuItem } from "@/types";
+import { io } from "socket.io-client";
 
 export default function CustomerMenu() {
   const [items, setItems] = useState<MenuItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const { addItem, itemCount } = useCart();
+  const { user } = useAuth();
+  const { addItem, itemCount, getPlates } = useCart();
   const { toast } = useToast();
+  const navigate = useNavigate();
 
-  useEffect(() => {
-    supabase
-      .from("menu_items")
-      .select("*")
-      .eq("is_available", true)
-      .order("category")
+  const [selectedItem, setSelectedItem] = useState<MenuItem | null>(null);
+  const [addMode, setAddMode] = useState<"individual" | "plate">("individual");
+  const [plateName, setPlateName] = useState("");
+  const [existingPlate, setExistingPlate] = useState("new");
+
+  const fetchMenu = () => {
+    api.get("/menu")
       .then(({ data }) => {
-        setItems(data ?? []);
+        setItems(data.filter((i: MenuItem) => i.is_available));
+        setLoading(false);
+      })
+      .catch(err => {
+        console.error(err);
         setLoading(false);
       });
+  };
+
+  useEffect(() => {
+    fetchMenu();
+
+    const socket = io("http://localhost:5000");
+
+    socket.on("menu_update", () => {
+      fetchMenu();
+    });
+
+    return () => {
+      socket.disconnect();
+    };
   }, []);
 
+  const handleAddToCart = () => {
+    if (!selectedItem) return;
+
+    if (addMode === "individual") {
+      addItem(selectedItem);
+      toast({ title: `${selectedItem.name} added to cart` });
+    } else {
+      const finalPlateName = existingPlate === "new" ? plateName : existingPlate;
+      if (!finalPlateName.trim()) {
+        toast({ title: "Please enter a plate name", variant: "destructive" });
+        return;
+      }
+      addItem(selectedItem, finalPlateName);
+      toast({ title: `${selectedItem.name} added to plate: ${finalPlateName}` });
+    }
+
+    setSelectedItem(null);
+    setPlateName("");
+    setExistingPlate("new");
+    setAddMode("individual");
+  };
+
   const categories = [...new Set(items.map(i => i.category))];
+  const plates = getPlates();
 
   return (
     <div className="container py-8">
@@ -50,68 +98,137 @@ export default function CustomerMenu() {
       {loading ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
           {[...Array(8)].map((_, i) => (
-            <Card key={i} className="animate-pulse">
-              <div className="h-48 bg-muted rounded-t-lg" />
-              <CardContent className="p-4 space-y-2">
-                <div className="h-5 bg-muted rounded w-2/3" />
-                <div className="h-4 bg-muted rounded w-1/2" />
-              </CardContent>
-            </Card>
+            <div key={i} className="h-64 rounded-lg bg-muted animate-pulse" />
           ))}
         </div>
       ) : (
-        categories.map(cat => (
-          <div key={cat} className="mb-10">
-            <h2 className="text-xl font-semibold mb-4 flex items-center gap-2">
-              <span className="h-1 w-8 rounded-full hero-gradient inline-block" />
-              {cat}
-            </h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-              {items.filter(i => i.category === cat).map(item => (
-                <Card key={item.id} className="overflow-hidden card-shadow hover:card-hover-shadow transition-shadow group">
-                  {item.image_url && (
-                    <div className="h-48 overflow-hidden">
-                      <img
-                        src={item.image_url}
-                        alt={item.name}
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                      />
-                    </div>
-                  )}
-                  {!item.image_url && (
-                    <div className="h-48 hero-gradient flex items-center justify-center">
-                      <span className="text-4xl">🍽️</span>
-                    </div>
-                  )}
-                  <CardContent className="p-4">
-                    <div className="flex items-start justify-between">
-                      <div>
-                        <h3 className="font-semibold">{item.name}</h3>
-                        {item.description && (
-                          <p className="text-sm text-muted-foreground mt-1 line-clamp-2">{item.description}</p>
-                        )}
+        <div className="space-y-10">
+          {categories.map((cat, idx) => (
+            <div key={cat} className="mb-10">
+              <h2 className="text-xl font-semibold mb-4 flex items-center gap-2">
+                <span className="h-1 w-8 rounded-full hero-gradient inline-block" />
+                {cat}
+              </h2>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+                {items.filter(i => i.category === cat).map(item => (
+                  <Card key={item._id} className="overflow-hidden card-shadow hover:card-hover-shadow transition-shadow group">
+                    {item.image_url && (
+                      <div className="h-48 overflow-hidden">
+                        <img
+                          src={item.image_url}
+                          alt={item.name}
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                        />
                       </div>
-                      <Badge variant="secondary" className="font-bold text-base ml-2">
-                        ${item.price.toFixed(2)}
-                      </Badge>
-                    </div>
-                    <Button
-                      size="sm"
-                      className="w-full mt-3"
-                      onClick={() => {
-                        addItem(item);
-                        toast({ title: `${item.name} added to cart` });
-                      }}
-                    >
-                      <Plus className="mr-1 h-4 w-4" /> Add to Cart
-                    </Button>
-                  </CardContent>
-                </Card>
-              ))}
+                    )}
+                    {!item.image_url && (
+                      <div className="h-48 hero-gradient flex items-center justify-center">
+                        <span className="text-4xl">🍽️</span>
+                      </div>
+                    )}
+                    <CardContent className="p-4">
+                      <div className="flex items-start justify-between">
+                        <div>
+                          <h3 className="font-semibold">{item.name}</h3>
+                          {item.description && (
+                            <p className="text-sm text-muted-foreground mt-1 line-clamp-2">{item.description}</p>
+                          )}
+                        </div>
+                        <Badge variant="secondary" className="font-bold text-base ml-2">
+                          ${item.price.toFixed(2)}
+                        </Badge>
+                      </div>
+                      <Button
+                        size="sm"
+                        className="w-full mt-3"
+                        onClick={() => {
+                          if (!user) {
+                            toast({ title: "Please sign in", description: "You need an account to place orders.", variant: "destructive" });
+                            navigate("/auth");
+                            return;
+                          }
+                          setSelectedItem(item);
+                        }}
+                      >
+                        <Plus className="mr-1 h-4 w-4" /> {user ? "Add to Cart" : "Sign in to Order"}
+                      </Button>
+                    </CardContent>
+                  </Card>
+                ))}
+              </div>
             </div>
-          </div>
-        ))
+          ))}
+        </div>
       )}
+
+      {/* Add Item Dialog */}
+      <Dialog open={!!selectedItem} onOpenChange={() => setSelectedItem(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Add {selectedItem?.name}</DialogTitle>
+            <DialogDescription>
+              Choose how you want to add this item to your order.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-6 my-4">
+            <div className="flex gap-4">
+              <Button
+                variant={addMode === "individual" ? "default" : "outline"}
+                className="flex-1 h-auto py-4 flex-col gap-2"
+                onClick={() => setAddMode("individual")}
+              >
+                <Plus className="h-6 w-6" />
+                <span>Individual Item</span>
+              </Button>
+              <Button
+                variant={addMode === "plate" ? "default" : "outline"}
+                className="flex-1 h-auto py-4 flex-col gap-2"
+                onClick={() => setAddMode("plate")}
+              >
+                <Utensils className="h-6 w-6" />
+                <span>Add to Plate</span>
+              </Button>
+            </div>
+
+            {addMode === "plate" && (
+              <div className="space-y-4 animate-in fade-in slide-in-from-top-2">
+                <div className="space-y-2">
+                  <Label>Choose Plate</Label>
+                  <Select value={existingPlate} onValueChange={setExistingPlate}>
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select existing plate" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="new">+ Create New Plate</SelectItem>
+                      {plates.map(p => (
+                        <SelectItem key={p} value={p}>{p}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                {existingPlate === "new" && (
+                  <div className="space-y-2">
+                    <Label htmlFor="plate-name">New Plate Name</Label>
+                    <Input
+                      id="plate-name"
+                      placeholder="e.g. My Lunch, John's Plate"
+                      value={plateName}
+                      onChange={e => setPlateName(e.target.value)}
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setSelectedItem(null)}>Cancel</Button>
+            <Button onClick={handleAddToCart}>Confirm</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {!loading && items.length === 0 && (
         <div className="text-center py-20 text-muted-foreground">

@@ -55,35 +55,6 @@
     --card-hover-shadow: 0 8px 32px -4px hsl(36 95% 50% / 0.2);
   }
 
-  .dark {
-    --background: 24 10% 10%;
-    --foreground: 40 33% 97%;
-    --card: 24 10% 14%;
-    --card-foreground: 40 33% 97%;
-    --popover: 24 10% 14%;
-    --popover-foreground: 40 33% 97%;
-    --primary: 36 95% 50%;
-    --primary-foreground: 0 0% 100%;
-    --secondary: 145 45% 42%;
-    --secondary-foreground: 0 0% 100%;
-    --muted: 24 10% 20%;
-    --muted-foreground: 40 20% 65%;
-    --accent: 24 90% 55%;
-    --accent-foreground: 0 0% 100%;
-    --destructive: 0 72% 51%;
-    --destructive-foreground: 0 0% 100%;
-    --border: 24 10% 22%;
-    --input: 24 10% 22%;
-    --ring: 36 95% 50%;
-    --sidebar-background: 24 10% 10%;
-    --sidebar-foreground: 40 33% 97%;
-    --sidebar-primary: 36 95% 50%;
-    --sidebar-primary-foreground: 0 0% 100%;
-    --sidebar-accent: 24 10% 20%;
-    --sidebar-accent-foreground: 40 33% 97%;
-    --sidebar-border: 24 10% 22%;
-    --sidebar-ring: 36 95% 50%;
-  }
 }
 
 @layer base {

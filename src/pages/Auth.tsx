@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { UtensilsCrossed } from "lucide-react";
 
@@ -13,6 +14,7 @@ export default function Auth() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [fullName, setFullName] = useState("");
+  const [role, setRole] = useState("customer");
   const [submitting, setSubmitting] = useState(false);
   const { signIn, signUp } = useAuth();
   const navigate = useNavigate();
@@ -22,18 +24,27 @@ export default function Auth() {
     e.preventDefault();
     setSubmitting(true);
     if (isLogin) {
-      const { error } = await signIn(email, password);
+      const { error, user } = await signIn(email, password);
       if (error) {
-        toast({ title: "Login failed", description: error.message, variant: "destructive" });
-      } else {
-        navigate("/menu");
+        toast({ title: "Login failed", description: typeof error === 'string' ? error : (error as any).message, variant: "destructive" });
+      } else if (user) {
+        if (user.role === "chef") {
+          navigate("/chef");
+        } else if (user.role === "cashier") {
+          navigate("/cashier");
+        } else if (user.role === "admin") {
+          navigate("/admin");
+        } else {
+          navigate("/menu");
+        }
       }
     } else {
-      const { error } = await signUp(email, password, fullName);
+      const { error, user } = await signUp(email, password, fullName, role);
       if (error) {
-        toast({ title: "Sign up failed", description: error.message, variant: "destructive" });
+        toast({ title: "Sign up failed", description: typeof error === 'string' ? error : (error as any).message, variant: "destructive" });
       } else {
-        toast({ title: "Check your email", description: "We sent you a confirmation link." });
+        toast({ title: "Account created!", description: "You can now sign in." });
+        setIsLogin(true);
       }
     }
     setSubmitting(false);
@@ -54,10 +65,13 @@ export default function Auth() {
         <CardContent>
           <form onSubmit={handleSubmit} className="space-y-4">
             {!isLogin && (
-              <div className="space-y-2">
-                <Label htmlFor="name">Full Name</Label>
-                <Input id="name" value={fullName} onChange={e => setFullName(e.target.value)} required />
-              </div>
+              <>
+                <div className="space-y-2">
+                  <Label htmlFor="name">Full Name</Label>
+                  <Input id="name" value={fullName} onChange={e => setFullName(e.target.value)} required />
+                </div>
+
+              </>
             )}
             <div className="space-y-2">
               <Label htmlFor="email">Email</Label>

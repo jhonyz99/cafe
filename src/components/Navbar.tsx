@@ -2,7 +2,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
 import { useCart } from "@/hooks/useCart";
 import { Button } from "@/components/ui/button";
-import { UtensilsCrossed, ShoppingCart, LogOut, ChefHat, CreditCard, Monitor } from "lucide-react";
+import { Coffee, ShoppingCart, LogOut, ChefHat, CreditCard, Monitor, Settings, User } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 
 export default function Navbar() {
@@ -15,12 +15,13 @@ export default function Navbar() {
       <div className="container flex h-16 items-center justify-between">
         <Link to="/" className="flex items-center gap-2">
           <div className="flex h-9 w-9 items-center justify-center rounded-lg hero-gradient">
-            <UtensilsCrossed className="h-5 w-5 text-primary-foreground" />
+            <Coffee className="h-5 w-5 text-primary-foreground" />
           </div>
-          <span className="font-display text-xl font-bold">Cafeteria</span>
+          <span className="font-display text-xl font-bold">Cafe</span>
         </Link>
 
         <nav className="flex items-center gap-2">
+
           {user ? (
             <>
               {(role === "customer" || !role) && (
@@ -53,6 +54,14 @@ export default function Navbar() {
                   <Link to="/cashier"><CreditCard className="h-4 w-4 mr-1" /> Cashier</Link>
                 </Button>
               )}
+              {role === "admin" && (
+                <Button variant="ghost" size="sm" asChild>
+                  <Link to="/admin"><Settings className="h-4 w-4 mr-1" /> Admin</Link>
+                </Button>
+              )}
+              <Button variant="ghost" size="sm" asChild>
+                <Link to="/profile"><User className="h-4 w-4 mr-1" /> Profile</Link>
+              </Button>
               <Button variant="ghost" size="sm" asChild>
                 <Link to="/order-status"><Monitor className="h-4 w-4 mr-1" /> Status</Link>
               </Button>
