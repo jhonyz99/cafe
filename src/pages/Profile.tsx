@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useAuth } from "@/hooks/useAuth";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,7 +9,7 @@ import { User, Mail, Lock, Save, ArrowLeft } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 
 export default function Profile() {
-    const { user, updateProfile } = useAuth();
+    const { user, updateProfile, loading: authLoading } = useAuth();
     const { toast } = useToast();
     const navigate = useNavigate();
 
@@ -17,7 +17,7 @@ export default function Profile() {
     const [email, setEmail] = useState(user?.email || "");
     const [password, setPassword] = useState("");
     const [confirmPassword, setConfirmPassword] = useState("");
-    const [loading, setLoading] = useState(false);
+    const [saving, setSaving] = useState(false);
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -30,13 +30,13 @@ export default function Profile() {
             });
         }
 
-        setLoading(true);
+        setSaving(true);
         const { error } = await updateProfile({
             full_name: fullName,
             email: email,
             ...(password ? { password } : {}),
         });
-        setLoading(false);
+        setSaving(false);
 
         if (error) {
             toast({
@@ -53,6 +53,19 @@ export default function Profile() {
             setConfirmPassword("");
         }
     };
+
+    useEffect(() => {
+        // Redirect unauthenticated users to sign-in
+        if (!authLoading && !user) {
+            navigate('/auth');
+        }
+    }, [user, authLoading, navigate]);
+
+    useEffect(() => {
+        // Update local form state when user is loaded
+        setFullName(user?.full_name || '');
+        setEmail(user?.email || '');
+    }, [user]);
 
     return (
         <div className="container max-w-2xl py-12 px-4 min-h-[calc(100vh-4rem)] bg-muted/30">
@@ -137,16 +150,17 @@ export default function Profile() {
                             </div>
                         </div>
 
-                        <Button type="submit" className="w-full gap-2 hero-gradient border-none" disabled={loading}>
+                        <Button type="submit" className="w-full gap-2 hero-gradient border-none" disabled={saving}>
                             <Save className="h-4 w-4" />
-                            {loading ? "Saving Changes..." : "Save Profile"}
+                            {saving ? "Saving Changes..." : "Save Profile"}
                         </Button>
                     </form>
                 </CardContent>
                 <CardFooter className="flex flex-col items-center border-t border-muted bg-muted/20 py-4 gap-2">
-                    <p className="text-xs text-muted-foreground">
-                        Account Role: <span className="uppercase font-bold text-primary">{user?.role}</span>
-                    </p>
+                    <p className="text-xs text-muted-foreground flex flex-col sm:flex-row sm:items-center sm:gap-4">
+                            <span>Account Role: <span className="uppercase font-bold text-primary">{user?.role}</span></span>
+                            <span>Loyalty Points: <span className="font-semibold">{user?.points ?? 0}</span></span>
+                        </p>
                 </CardFooter>
             </Card>
         </div>

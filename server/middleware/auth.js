@@ -13,6 +13,9 @@ const auth = async (req, res, next) => {
         if (!user) {
             return res.status(401).json({ error: 'User no longer exists, authorization denied' });
         }
+        if (user.is_active === false) {
+            return res.status(401).json({ error: 'Your account has been disabled.' });
+        }
 
         req.user = user; // Attach full user object
         next();

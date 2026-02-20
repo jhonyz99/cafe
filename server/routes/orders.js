@@ -65,6 +65,18 @@ router.post('/', auth, validate(orderSchema), async (req, res) => {
             io.emit('new_order', order);
         }
 
+        // Loyalty points: customers earn 1 point per $10 spent
+        try {
+            const pointsEarned = Math.floor((total_price || 0) / 10);
+            if (pointsEarned > 0) {
+                await User.findOneAndUpdate({ id: req.user.id }, { $inc: { points: pointsEarned } });
+                // Optionally emit an update for the user's points
+                if (io) io.emit('points_update', { user_id: req.user.id, pointsEarned });
+            }
+        } catch (err) {
+            console.error('Error updating loyalty points:', err);
+        }
+
         res.json(order);
     } catch (err) {
         console.error(err);

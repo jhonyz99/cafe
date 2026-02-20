@@ -1,6 +1,7 @@
 import express from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
+import rateLimit from 'express-rate-limit';
 import User from '../models/User.js';
 import auth from '../middleware/auth.js';
 
@@ -30,14 +31,22 @@ const profileSchema = z.object({
     message: "At least one field must be provided for update"
 });
 
+// Rate limit registration to avoid abuse
+const registerLimiter = rateLimit({
+    windowMs: 60 * 60 * 1000, // 1 hour
+    max: 10,
+    message: 'Too many registration attempts from this IP, please try again later.'
+});
+
 // Register
-router.post('/register', validate(registerSchema), async (req, res) => {
+router.post('/register', registerLimiter, validate(registerSchema), async (req, res) => {
     const { email, password, full_name, role } = req.body;
     try {
         let user = await User.findOne({ email });
         if (user) return res.status(400).json({ error: 'User already exists' });
 
-        const hashedPassword = await bcrypt.hash(password, 10);
+        const saltRounds = parseInt(process.env.BCRYPT_SALT_ROUNDS) || 12;
+        const hashedPassword = await bcrypt.hash(password, saltRounds);
 
         // Public registration ONLY allows 'customer' role
         const finalRole = 'customer';
@@ -60,8 +69,15 @@ router.post('/register', validate(registerSchema), async (req, res) => {
     }
 });
 
+// Rate limit login attempts to mitigate brute force
+const loginLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000, // 15 minutes
+    max: 8,
+    message: 'Too many login attempts, please try again later.'
+});
+
 // Login
-router.post('/login', validate(loginSchema), async (req, res) => {
+router.post('/login', loginLimiter, validate(loginSchema), async (req, res) => {
     const { email, password } = req.body;
     try {
         const user = await User.findOne({ email });
@@ -69,6 +85,10 @@ router.post('/login', validate(loginSchema), async (req, res) => {
 
         const isMatch = await bcrypt.compare(password, user.password);
         if (!isMatch) return res.status(400).json({ error: 'Invalid credentials' });
+
+        if (user.is_active === false) {
+            return res.status(403).json({ error: 'Your account has been disabled. Please contact an administrator.' });
+        }
 
         const token = jwt.sign({ id: user.id, role: user.role }, process.env.JWT_SECRET, { expiresIn: '1h' });
         res.json({ token, user: { id: user.id, email: user.email, role: user.role, full_name: user.full_name } });
@@ -95,7 +115,8 @@ router.post('/create-staff', auth, async (req, res) => {
         let existingUser = await User.findOne({ email });
         if (existingUser) return res.status(400).json({ error: 'User already exists' });
 
-        const hashedPassword = await bcrypt.hash(password, 10);
+        const saltRounds = parseInt(process.env.BCRYPT_SALT_ROUNDS) || 12;
+        const hashedPassword = await bcrypt.hash(password, saltRounds);
         const newUser = new User({
             id: new Date().getTime().toString(),
             email,
@@ -125,6 +146,51 @@ router.get('/staff', auth, async (req, res) => {
         res.status(500).send('Server error');
     }
 });
+
+// Delete Staff Account (Admin only)
+router.delete('/staff/:id', auth, async (req, res) => {
+    try {
+        const currentUser = await User.findOne({ id: req.user.id });
+        if (currentUser.role !== 'admin') {
+            return res.status(403).json({ error: 'Access denied' });
+        }
+        const target = await User.findOne({ id: req.params.id });
+        if (!target) return res.status(404).json({ error: 'User not found' });
+        if (target.id === req.user.id) return res.status(400).json({ error: 'You cannot delete yourself' });
+        if (!['chef', 'cashier'].includes(target.role)) {
+            return res.status(400).json({ error: 'Can only delete staff accounts' });
+        }
+        await User.deleteOne({ id: req.params.id });
+        res.json({ msg: 'Staff account deleted' });
+    } catch (err) {
+        console.error(err);
+        res.status(500).send('Server error');
+    }
+});
+
+// Toggle Enable/Disable Staff Account (Admin only)
+router.patch('/staff/:id/toggle-active', auth, async (req, res) => {
+    try {
+        const currentUser = await User.findOne({ id: req.user.id });
+        if (currentUser.role !== 'admin') {
+            return res.status(403).json({ error: 'Access denied' });
+        }
+        const target = await User.findOne({ id: req.params.id });
+        if (!target) return res.status(404).json({ error: 'User not found' });
+        if (target.id === req.user.id) return res.status(400).json({ error: 'You cannot disable yourself' });
+        if (!['chef', 'cashier'].includes(target.role)) {
+            return res.status(400).json({ error: 'Can only manage staff accounts' });
+        }
+        target.is_active = !target.is_active;
+        await target.save();
+        res.json({ msg: `Account ${target.is_active ? 'enabled' : 'disabled'}`, user: { id: target.id, is_active: target.is_active } });
+    } catch (err) {
+        console.error(err);
+        res.status(500).send('Server error');
+    }
+});
+
+
 
 // Get User
 router.get('/me', auth, async (req, res) => {

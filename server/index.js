@@ -6,6 +6,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { createServer } from 'http';
 import { Server } from 'socket.io';
+import os from 'os';
 
 // Routes
 import authRoutes from './routes/auth.js';
@@ -24,6 +25,19 @@ dotenv.config();
 
 const app = express();
 
+// Fail fast on missing critical secrets/configuration
+if (!process.env.JWT_SECRET) {
+    console.error('FATAL: Missing required env var JWT_SECRET');
+    process.exit(1);
+}
+if (!process.env.MONGO_URI) {
+    console.error('FATAL: Missing required env var MONGO_URI');
+    process.exit(1);
+}
+
+// Default bcrypt salt rounds (can be configured via env)
+const SALT_ROUNDS = parseInt(process.env.BCRYPT_SALT_ROUNDS) || 12;
+
 
 // Security Middleware
 // Allow the frontend (different origin/port) to embed images served by this backend.
@@ -32,11 +46,12 @@ app.use(helmet({
 })); // Set security HTTP headers
 
 // CORS Configuration
+// Allow access from any origin in development so devices on the same LAN can reach the API.
 const corsOptions = {
     origin: process.env.NODE_ENV === 'production'
         ? ["https://your-domain.com"] // Placeholder for production
-        : ["http://localhost:8080"], // Vite development port
-    methods: ["GET", "POST", "PUT", "DELETE"],
+        : true,
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
     credentials: true
 };
 app.use(cors(corsOptions));
@@ -60,8 +75,8 @@ const io = new Server(httpServer, {
     cors: {
         origin: process.env.NODE_ENV === 'production'
             ? ["https://your-domain.com"]
-            : ["http://localhost:8080"],
-        methods: ["GET", "POST", "PUT", "DELETE"],
+            : true,
+        methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
         credentials: true
     }
 });
@@ -86,16 +101,23 @@ const seedAdmin = async () => {
         const adminEmail = 'admin@gmail.com';
         const existingAdmin = await User.findOne({ email: adminEmail });
         if (!existingAdmin) {
-            const hashedPassword = await bcrypt.hash('admin@123', 10);
-            const adminUser = new User({
-                id: 'admin_primary',
-                email: adminEmail,
-                password: hashedPassword,
-                full_name: 'System Admin',
-                role: 'admin'
-            });
-            await adminUser.save();
-            console.log('Default admin seeded: admin@gmail.com / admin');
+            // Only seed when explicitly enabled to avoid accidental default credentials
+            if (process.env.SEED_ADMIN === 'true') {
+                const defaultPassword = process.env.SEED_ADMIN_PASSWORD || 'admin@123';
+                const hashedPassword = await bcrypt.hash(defaultPassword, SALT_ROUNDS);
+                const adminUser = new User({
+                    id: 'admin_primary',
+                    email: adminEmail,
+                    password: hashedPassword,
+                    full_name: 'System Admin',
+                    role: 'admin'
+                });
+                await adminUser.save();
+                console.log('Default admin seeded with email:', adminEmail);
+                console.log('Seeding was enabled via SEED_ADMIN environment variable');
+            } else {
+                console.log('Admin user not present. To seed a default admin set SEED_ADMIN=true');
+            }
         }
     } catch (err) {
         console.error('Error seeding admin:', err);
@@ -131,7 +153,21 @@ io.on('connection', (socket) => {
 // Make io accessible to routes
 app.set('io', io);
 
-// Start Server
-httpServer.listen(PORT, () => {
+// Helper to get local LAN IPv4 address for convenience (used in logs)
+const getLocalExternalIp = () => {
+    const nets = os.networkInterfaces();
+    for (const name of Object.keys(nets)) {
+        for (const net of nets[name]) {
+            if (net.family === 'IPv4' && !net.internal) return net.address;
+        }
+    }
+    return 'localhost';
+};
+
+// Start Server (bind to all interfaces so LAN devices can connect)
+httpServer.listen(PORT, '0.0.0.0', () => {
+    const localIp = getLocalExternalIp();
     console.log(`Server running on port ${PORT}`);
+    console.log(`Accessible on this machine: http://localhost:${PORT}`);
+    console.log(`Accessible on your LAN: http://${localIp}:${PORT}`);
 });

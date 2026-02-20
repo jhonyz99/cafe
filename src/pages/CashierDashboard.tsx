@@ -164,7 +164,7 @@ export default function CashierDashboard() {
           {loading ? (
             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
               {[...Array(3)].map((_, i) => (
-                <div key={i} className="h-48 w-full rounded-lg bg-muted animate-pulse" />
+                <div key={i} className="h-48 w-full rounded-lg overflow-hidden bg-card/40 p-3 animate-pulse" />
               ))}
             </div>
           ) : awaitingOrders.length === 0 ? (
@@ -172,7 +172,8 @@ export default function CashierDashboard() {
           ) : (
             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
               {awaitingOrders.map(order => (
-                <Card key={order._id} className="card-shadow border-l-4 border-l-warning">
+                <div key={order._id}>
+                <Card className="card-shadow border-l-4 border-l-warning">
                   <CardHeader className="pb-2">
                     <div className="flex items-center justify-between">
                       <CardTitle className="text-lg">Order #{order.order_number}</CardTitle>
@@ -208,6 +209,7 @@ export default function CashierDashboard() {
                     </Button>
                   </CardContent>
                 </Card>
+                </div>
               ))}
             </div>
           )}

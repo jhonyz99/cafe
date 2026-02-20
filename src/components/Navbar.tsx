@@ -2,13 +2,36 @@ import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
 import { useCart } from "@/hooks/useCart";
 import { Button } from "@/components/ui/button";
-import { Coffee, ShoppingCart, LogOut, ChefHat, CreditCard, Monitor, Settings, User } from "lucide-react";
+import { Coffee, ShoppingCart, LogOut, ChefHat, CreditCard, Monitor, Settings, User, Sun, Moon } from "lucide-react";
+import { useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 
 export default function Navbar() {
   const { user, role, signOut } = useAuth();
   const { itemCount } = useCart();
   const navigate = useNavigate();
+  const [theme, setTheme] = useState<'light'|'dark'>(() => {
+    try {
+      const stored = localStorage.getItem('theme');
+      if (stored === 'dark' || stored === 'light') return stored;
+      // default to system preference
+      return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    } catch (e) {
+      return 'light';
+    }
+  });
+
+  useEffect(() => {
+    try {
+      const root = document.documentElement;
+      if (theme === 'dark') root.classList.add('dark'); else root.classList.remove('dark');
+      localStorage.setItem('theme', theme);
+    } catch (e) {
+      // ignore
+    }
+  }, [theme]);
+
+  const toggleTheme = () => setTheme(prev => prev === 'dark' ? 'light' : 'dark');
 
   return (
     <header className="sticky top-0 z-50 w-full border-b bg-card/80 backdrop-blur-md">
@@ -21,14 +44,18 @@ export default function Navbar() {
         </Link>
 
         <nav className="flex items-center gap-2">
+          <Button variant="ghost" size="sm" onClick={toggleTheme} aria-label="Toggle theme">
+            {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+          </Button>
+
+          <Button variant="ghost" size="sm" asChild>
+            <Link to="/menu">Menu</Link>
+          </Button>
 
           {user ? (
             <>
               {(role === "customer" || !role) && (
                 <>
-                  <Button variant="ghost" size="sm" asChild>
-                    <Link to="/menu">Menu</Link>
-                  </Button>
                   <Button variant="ghost" size="sm" asChild>
                     <Link to="/my-orders">My Orders</Link>
                   </Button>

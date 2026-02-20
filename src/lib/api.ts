@@ -21,4 +21,17 @@ api.interceptors.request.use(
     }
 );
 
+// Auto sign-out when the server returns 401 (e.g. account disabled or token invalid)
+api.interceptors.response.use(
+    (response) => response,
+    (error) => {
+        if (error.response?.status === 401) {
+            localStorage.removeItem('token');
+            // Hard redirect so the React auth state also resets cleanly
+            window.location.href = '/auth';
+        }
+        return Promise.reject(error);
+    }
+);
+
 export default api;

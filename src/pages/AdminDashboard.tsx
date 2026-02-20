@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { Volume2, Upload, Music, Play, CheckCircle2, Users, UserPlus, Trash2, Mail, Shield } from "lucide-react";
+import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -31,6 +32,8 @@ export default function AdminDashboard() {
     const [staffName, setStaffName] = useState("");
     const [staffRole, setStaffRole] = useState("chef");
     const [creatingStaff, setCreatingStaff] = useState(false);
+    const [togglingId, setTogglingId] = useState<string | null>(null);
+    const [deletingId, setDeletingId] = useState<string | null>(null);
 
     const { toast } = useToast();
 
@@ -94,6 +97,34 @@ export default function AdminDashboard() {
         }
     };
 
+    const handleToggleActive = async (member: any) => {
+        setTogglingId(member.id);
+        try {
+            await api.patch(`/auth/staff/${member.id}/toggle-active`);
+            toast({ title: `${member.full_name} ${member.is_active ? 'disabled' : 'enabled'} successfully` });
+            const { data } = await api.get("/auth/staff");
+            setStaff(data);
+        } catch (error: any) {
+            toast({ title: "Failed to update status", description: error.response?.data?.error || "Error", variant: "destructive" });
+        } finally {
+            setTogglingId(null);
+        }
+    };
+
+    const handleDeleteStaff = async (member: any) => {
+        if (!confirm(`Are you sure you want to permanently delete ${member.full_name}? This cannot be undone.`)) return;
+        setDeletingId(member.id);
+        try {
+            await api.delete(`/auth/staff/${member.id}`);
+            toast({ title: `${member.full_name} deleted` });
+            setStaff(prev => prev.filter(s => s.id !== member.id));
+        } catch (error: any) {
+            toast({ title: "Failed to delete", description: error.response?.data?.error || "Error", variant: "destructive" });
+        } finally {
+            setDeletingId(null);
+        }
+    };
+
     const handleFileUpload = async (key: string, file: File) => {
         if (!file) return;
         setUploadingKey(key);
@@ -128,7 +159,20 @@ export default function AdminDashboard() {
         audio.play();
     };
 
-    if (loading) return <div className="container py-12 text-center text-muted-foreground italic">Loading voice settings...</div>;
+    if (loading) return (
+        <div className="container py-12 text-center text-muted-foreground italic">
+            <div className="max-w-4xl mx-auto space-y-4">
+                <div className="h-8 w-1/3 mx-auto bg-card/40 rounded animate-pulse" />
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    {[...Array(2)].map((_, i) => (
+                        <div key={i} className="p-4 bg-card/50 rounded-md">
+                            <div className="h-40 w-full bg-card/40 rounded animate-pulse" />
+                        </div>
+                    ))}
+                </div>
+            </div>
+        </div>
+    );
 
     return (
         <div className="container py-8 max-w-4xl">
@@ -289,24 +333,43 @@ export default function AdminDashboard() {
                             )}
                             <div className="grid gap-4">
                                 {staff.map(member => (
-                                    <Card key={member.id} className="card-shadow border-none bg-card/30">
-                                        <CardContent className="p-4 flex items-center justify-between">
-                                            <div className="flex items-center gap-4">
-                                                <div className="h-10 w-10 hero-gradient rounded-full flex items-center justify-center text-primary-foreground font-bold">
+                                    <Card key={member.id} className={`card-shadow border-none transition-opacity ${member.is_active === false ? 'opacity-60' : 'bg-card/30'}`}>
+                                        <CardContent className="p-4 flex items-center justify-between gap-4">
+                                            <div className="flex items-center gap-4 flex-1 min-w-0">
+                                                <div className={`h-10 w-10 rounded-full flex items-center justify-center text-primary-foreground font-bold shrink-0 ${member.is_active === false ? 'bg-muted' : 'hero-gradient'}`}>
                                                     {member.full_name?.charAt(0)}
                                                 </div>
-                                                <div>
-                                                    <p className="font-bold">{member.full_name}</p>
-                                                    <div className="flex items-center gap-3 text-xs text-muted-foreground mt-1">
-                                                        <span className="flex items-center gap-1"><Mail className="h-3 w-3" /> {member.email}</span>
+                                                <div className="min-w-0">
+                                                    <p className="font-bold truncate">{member.full_name}</p>
+                                                    <div className="flex items-center gap-3 text-xs text-muted-foreground mt-1 flex-wrap">
+                                                        <span className="flex items-center gap-1 truncate"><Mail className="h-3 w-3 shrink-0" /> {member.email}</span>
                                                         <Badge variant="outline" className="text-[10px] uppercase font-bold tracking-tighter h-4">
                                                             {member.role}
+                                                        </Badge>
+                                                        <Badge variant={member.is_active === false ? 'destructive' : 'secondary'} className="text-[10px] h-4">
+                                                            {member.is_active === false ? 'Disabled' : 'Active'}
                                                         </Badge>
                                                     </div>
                                                 </div>
                                             </div>
-                                            {/* Delete button (client-only or add backend route if needed, for now just UI) */}
-                                            {/* <Button variant="ghost" size="icon" className="text-destructive"><Trash2 className="h-4 w-4" /></Button> */}
+                                            <div className="flex items-center gap-2 shrink-0">
+                                                <Switch
+                                                    checked={member.is_active !== false}
+                                                    onCheckedChange={() => handleToggleActive(member)}
+                                                    disabled={togglingId === member.id}
+                                                    title={member.is_active !== false ? 'Disable account' : 'Enable account'}
+                                                />
+                                                <Button
+                                                    variant="ghost"
+                                                    size="icon"
+                                                    className="text-destructive hover:bg-destructive/10"
+                                                    onClick={() => handleDeleteStaff(member)}
+                                                    disabled={deletingId === member.id}
+                                                    title="Delete account"
+                                                >
+                                                    <Trash2 className="h-4 w-4" />
+                                                </Button>
+                                            </div>
                                         </CardContent>
                                     </Card>
                                 ))}

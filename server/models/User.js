@@ -6,6 +6,8 @@ const userSchema = new mongoose.Schema({
     password: { type: String, required: true },
     full_name: { type: String, required: true },
     role: { type: String, enum: ['customer', 'chef', 'cashier', 'admin'], default: 'customer' },
+    is_active: { type: Boolean, default: true },
+    points: { type: Number, default: 0 },
     created_at: { type: Date, default: Date.now }
 });
 

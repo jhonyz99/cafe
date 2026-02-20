@@ -98,7 +98,7 @@ export default function CustomerMenu() {
       {loading ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
           {[...Array(8)].map((_, i) => (
-            <div key={i} className="h-64 rounded-lg bg-muted animate-pulse" />
+            <div key={i} className="h-64 rounded-lg overflow-hidden bg-card/40 p-4 animate-pulse" />
           ))}
         </div>
       ) : (
@@ -111,7 +111,8 @@ export default function CustomerMenu() {
               </h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
                 {items.filter(i => i.category === cat).map(item => (
-                  <Card key={item._id} className="overflow-hidden card-shadow hover:card-hover-shadow transition-shadow group">
+                  <div key={item._id} className="overflow-hidden card-shadow hover:card-hover-shadow transition-shadow group">
+                    <Card>
                     {item.image_url && (
                       <div className="h-48 overflow-hidden">
                         <img
@@ -153,7 +154,8 @@ export default function CustomerMenu() {
                         <Plus className="mr-1 h-4 w-4" /> {user ? "Add to Cart" : "Sign in to Order"}
                       </Button>
                     </CardContent>
-                  </Card>
+                    </Card>
+                  </div>
                 ))}
               </div>
             </div>

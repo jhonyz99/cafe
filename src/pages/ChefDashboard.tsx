@@ -161,17 +161,18 @@ export default function ChefDashboard() {
 
         <TabsContent value="orders" className="mt-6">
           {loading ? (
-            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-              {[...Array(3)].map((_, i) => (
-                <div key={i} className="h-40 w-full rounded-lg bg-muted animate-pulse" />
-              ))}
-            </div>
-          ) : orders.length === 0 ? (
+              <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+                {[...Array(3)].map((_, i) => (
+                  <div key={i} className="h-40 w-full rounded-lg overflow-hidden bg-card/40 p-3 animate-pulse" />
+                ))}
+              </div>
+            ) : orders.length === 0 ? (
             <p className="text-muted-foreground text-center py-12">No pending orders. 🎉</p>
           ) : (
             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
               {orders.map(order => (
-                <Card key={order._id} className="card-shadow border-l-4 border-l-primary">
+                <div key={order._id}>
+                <Card className="card-shadow border-l-4 border-l-primary">
                   <CardHeader className="pb-2">
                     <div className="flex items-center justify-between">
                       <CardTitle className="text-lg">Order #{order.order_number}</CardTitle>
@@ -208,6 +209,7 @@ export default function ChefDashboard() {
                     </div>
                   </CardContent>
                 </Card>
+                </div>
               ))}
             </div>
           )}

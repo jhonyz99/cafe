@@ -3,6 +3,7 @@ import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
+import rateLimit from 'express-rate-limit';
 
 import auth from '../middleware/auth.js';
 
@@ -42,8 +43,14 @@ const upload = multer({
     fileFilter: fileFilter,
     limits: { fileSize: 5 * 1024 * 1024 } // 5MB limit
 });
+// Limit uploads to prevent abuse (e.g., 10 uploads per minute per IP)
+const uploadLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: 10,
+    message: 'Too many uploads from this IP, please try again shortly.'
+});
 
-router.post('/', auth, (req, res) => {
+router.post('/', auth, uploadLimiter, (req, res) => {
     upload.single('file')(req, res, (err) => {
         if (err instanceof multer.MulterError) {
             return res.status(400).json({ error: `Multer error: ${err.message}` });

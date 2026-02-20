@@ -1,15 +1,23 @@
 import express from 'express';
 import gtts from 'gtts';
 import { z } from 'zod';
-import auth from '../middleware/auth.js';
+import rateLimit from 'express-rate-limit';
 
 const router = express.Router();
+
+// Rate limit TTS to prevent abuse (e.g., 30 requests per minute per IP)
+const ttsLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: 30,
+    message: 'Too many TTS requests from this IP, please try again shortly.'
+});
 
 const ttsSchema = z.object({
     text: z.string().min(1).max(200)
 });
 
-router.get('/tts', auth, (req, res) => {
+// Public TTS endpoint for numeric announcements (no auth required)
+router.get('/tts', ttsLimiter, (req, res) => {
     const { text } = req.query;
     const result = ttsSchema.safeParse({ text });
 
