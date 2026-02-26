@@ -60,9 +60,17 @@ router.post('/', auth, validate(orderSchema), async (req, res) => {
 
 
         // Emit socket event
+        // Emit socket events
         const io = req.app.get('io');
         if (io) {
-            io.emit('new_order', order);
+            // Full order to staff
+            io.to('staff').emit('new_order', order);
+            // Minimal update for public status board
+            io.emit('order_update_public', {
+                order_number: order.order_number,
+                status: order.status,
+                updated_at: order.updated_at
+            });
         }
 
         // Loyalty points: customers earn 1 point per $10 spent
@@ -135,9 +143,18 @@ router.put('/:id/status', auth, validate(statusSchema), async (req, res) => {
         await order.save();
 
         // Emit socket event for real-time updates
+        // Emit socket events for real-time updates
         const io = req.app.get('io');
         if (io) {
-            io.emit('order_update', order);
+            // Full details for staff and owner
+            io.to('staff').to(`user_${order.user_id}`).emit('order_update', order);
+
+            // Minimal update for public status board (privacy first)
+            io.emit('order_update_public', {
+                order_number: order.order_number,
+                status: order.status,
+                updated_at: order.updated_at
+            });
         }
 
         res.json(order);

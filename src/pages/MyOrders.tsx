@@ -48,7 +48,9 @@ export default function MyOrders() {
   useEffect(() => {
     fetchOrders();
 
-    const socket = io("http://localhost:5000");
+    const socket = io(import.meta.env.VITE_API_URL?.replace('/api', '') || window.location.origin, {
+      auth: { token: localStorage.getItem("token") }
+    });
 
     socket.on("order_update", (updatedOrder: any) => {
       // Re-fetch to be safe, or update local state if we trust the payload

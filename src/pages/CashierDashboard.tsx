@@ -16,6 +16,7 @@ import { io } from "socket.io-client";
 
 export default function CashierDashboard() {
   const [orders, setOrders] = useState<any[]>([]);
+  const [allOrders, setAllOrders] = useState<any[]>([]);
   const [paymentMethods, setPaymentMethods] = useState<PaymentMethod[]>([]);
   const [loading, setLoading] = useState(true);
   const [newPmName, setNewPmName] = useState("");
@@ -29,6 +30,7 @@ export default function CashierDashboard() {
   const fetchOrders = async () => {
     try {
       const { data } = await api.get("/orders");
+      setAllOrders(data);
       // Filter for relevant statuses
       const filtered = data.filter((o: any) => ["pending", "awaiting_payment", "paid", "preparing", "ready"].includes(o.status));
       setOrders(filtered);
@@ -52,7 +54,9 @@ export default function CashierDashboard() {
     fetchOrders();
     fetchPMs();
 
-    const socket = io("http://localhost:5000");
+    const socket = io(import.meta.env.VITE_API_URL?.replace('/api', '') || window.location.origin, {
+      auth: { token: localStorage.getItem("token") }
+    });
 
     socket.on("new_order", (order: any) => {
       fetchOrders();
@@ -148,16 +152,18 @@ export default function CashierDashboard() {
 
   const awaitingOrders = orders.filter(o => o.status === "pending" || o.status === "awaiting_payment"); // MongoDB default is 'pending'
   const otherOrders = orders.filter(o => o.status !== "pending" && o.status !== "awaiting_payment");
+  const [ordersQuery, setOrdersQuery] = useState("");
 
   return (
     <div className="container py-8">
       <h1 className="text-3xl font-bold mb-6">💰 Cashier Dashboard</h1>
 
       <Tabs defaultValue="pending">
-        <TabsList>
+        <TabsList className="overflow-x-auto px-2">
           <TabsTrigger value="pending">Awaiting Payment ({awaitingOrders.length})</TabsTrigger>
           <TabsTrigger value="all">All Active Orders</TabsTrigger>
           <TabsTrigger value="payments"><CreditCard className="h-4 w-4 mr-1" /> Payment Methods</TabsTrigger>
+          <TabsTrigger value="history">History</TabsTrigger>
         </TabsList>
 
         <TabsContent value="pending" className="mt-6">
@@ -173,42 +179,42 @@ export default function CashierDashboard() {
             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
               {awaitingOrders.map(order => (
                 <div key={order._id}>
-                <Card className="card-shadow border-l-4 border-l-warning">
-                  <CardHeader className="pb-2">
-                    <div className="flex items-center justify-between">
-                      <CardTitle className="text-lg">Order #{order.order_number}</CardTitle>
-                      <Badge className="bg-warning/20 text-foreground">Awaiting</Badge>
-                    </div>
-                    <p className="text-xs text-muted-foreground">
-                      {order.payment_method} • {new Date(order.created_at).toLocaleTimeString()}
-                    </p>
-                  </CardHeader>
-                  <CardContent>
-                    <div className="space-y-1 mb-3">
-                      {order.items?.map((oi: any) => (
-                        <div key={oi._id || oi.menu_item_id?._id} className="text-sm">
-                          {oi.quantity}x {oi.menu_item_id?.name || "Unknown"} — ${(oi.unit_price * oi.quantity).toFixed(2)}
+                  <Card className="card-shadow border-l-4 border-l-warning">
+                    <CardHeader className="pb-2">
+                      <div className="flex items-center justify-between">
+                        <CardTitle className="text-lg">Order #{order.order_number}</CardTitle>
+                        <Badge className="bg-warning/20 text-foreground">Awaiting</Badge>
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        {order.payment_method} • {new Date(order.created_at).toLocaleTimeString()}
+                      </p>
+                    </CardHeader>
+                    <CardContent>
+                      <div className="space-y-1 mb-3">
+                        {order.items?.map((oi: any) => (
+                          <div key={oi._id || oi.menu_item_id?._id} className="text-sm">
+                            {oi.quantity}x {oi.menu_item_id?.name || "Unknown"} — ${(oi.unit_price * oi.quantity).toFixed(2)}
+                          </div>
+                        ))}
+                      </div>
+                      <div className="font-bold mb-3">Total: ${Number(order.total_price).toFixed(2)}</div>
+                      {order.payment_proof_url && (
+                        <div className="mb-2 bg-muted/30 p-2 rounded border border-dashed">
+                          <p className="text-xs text-muted-foreground flex items-center gap-1">📎 Receipt uploaded</p>
+                          <a href={`${import.meta.env.VITE_API_URL?.replace('/api', '') || 'http://localhost:5000'}${order.payment_proof_url}`} target="_blank" rel="noopener noreferrer" className="text-sm text-primary font-medium hover:underline">View Receipt Image</a>
                         </div>
-                      ))}
-                    </div>
-                    <div className="font-bold mb-3">Total: ${Number(order.total_price).toFixed(2)}</div>
-                    {order.payment_proof_url && (
-                      <div className="mb-2 bg-muted/30 p-2 rounded border border-dashed">
-                        <p className="text-xs text-muted-foreground flex items-center gap-1">📎 Receipt uploaded</p>
-                        <a href={`http://localhost:5000${order.payment_proof_url}`} target="_blank" rel="noopener noreferrer" className="text-sm text-primary font-medium hover:underline">View Receipt Image</a>
-                      </div>
-                    )}
-                    {order.transaction_id && (
-                      <div className="mb-3 bg-primary/5 p-2 rounded border border-primary/10">
-                        <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-bold">Transaction ID / Ref</p>
-                        <p className="font-mono text-sm break-all">{order.transaction_id}</p>
-                      </div>
-                    )}
-                    <Button size="sm" className="w-full bg-success hover:bg-success/90" onClick={() => approveOrder(order._id)}>
-                      <Check className="mr-1 h-4 w-4" /> Approve Payment
-                    </Button>
-                  </CardContent>
-                </Card>
+                      )}
+                      {order.transaction_id && (
+                        <div className="mb-3 bg-primary/5 p-2 rounded border border-primary/10">
+                          <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-bold">Transaction ID / Ref</p>
+                          <p className="font-mono text-sm break-all">{order.transaction_id}</p>
+                        </div>
+                      )}
+                      <Button size="sm" className="w-full bg-success hover:bg-success/90" onClick={() => approveOrder(order._id)}>
+                        <Check className="mr-1 h-4 w-4" /> Approve Payment
+                      </Button>
+                    </CardContent>
+                  </Card>
                 </div>
               ))}
             </div>
@@ -216,18 +222,30 @@ export default function CashierDashboard() {
         </TabsContent>
 
         <TabsContent value="all" className="mt-6">
+          <div className="mb-4">
+            <Input placeholder="Search orders by number, transaction ID or status..." value={ordersQuery} onChange={e => setOrdersQuery(e.target.value)} />
+          </div>
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-            {otherOrders.map(order => (
-              <Card key={order._id} className="card-shadow">
-                <CardContent className="p-4">
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="font-bold">Order #{order.order_number}</span>
-                    <Badge>{order.status.replace(/_/g, " ")}</Badge>
-                  </div>
-                  <p className="text-sm text-muted-foreground">${Number(order.total_price).toFixed(2)}</p>
-                </CardContent>
-              </Card>
-            ))}
+            {otherOrders
+              .filter(o => {
+                const q = ordersQuery.trim().toLowerCase();
+                if (!q) return true;
+                const byNumber = String(o.order_number).toLowerCase().includes(q);
+                const byTx = (o.transaction_id || '').toLowerCase().includes(q);
+                const byStatus = (o.status || '').toLowerCase().includes(q);
+                return byNumber || byTx || byStatus;
+              })
+              .map(order => (
+                <Card key={order._id} className="card-shadow">
+                  <CardContent className="p-4">
+                    <div className="flex items-center justify-between mb-2">
+                      <span className="font-bold">Order #{order.order_number}</span>
+                      <Badge>{order.status.replace(/_/g, " ")}</Badge>
+                    </div>
+                    <p className="text-sm text-muted-foreground">${Number(order.total_price).toFixed(2)}</p>
+                  </CardContent>
+                </Card>
+              ))}
           </div>
         </TabsContent>
 
@@ -278,10 +296,10 @@ export default function CashierDashboard() {
             </CardContent>
           </Card>
 
-          <div className="space-y-2">
+            <div className="space-y-2">
             {paymentMethods.map(pm => (
-              <div key={pm._id} className="flex items-center justify-between p-3 bg-card rounded-lg card-shadow">
-                <div>
+              <div key={pm._id} className="flex flex-col sm:flex-row items-start sm:items-center justify-between p-3 bg-card rounded-lg card-shadow">
+                <div className="flex-1">
                   <div className="flex items-center gap-2">
                     <span className="font-medium">{pm.name}</span>
                     <Badge variant="outline" className="text-[10px] px-1 uppercase">{pm.type}</Badge>
@@ -293,17 +311,54 @@ export default function CashierDashboard() {
                   )}
                   {pm.instructions && <p className="text-xs text-muted-foreground mt-1 italic">"{pm.instructions}"</p>}
                 </div>
-                <div className="flex items-center gap-2">
-                  <Switch checked={pm.is_active} onCheckedChange={() => togglePm(pm)} />
-                  <Button variant="ghost" size="icon" onClick={() => startEdit(pm)}>
-                    <Pencil className="h-4 w-4" />
-                  </Button>
-                  <Button variant="ghost" size="icon" className="text-destructive" onClick={() => deletePm(pm._id)}>
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
+                <div className="flex items-center gap-2 mt-3 sm:mt-0 w-full sm:w-auto">
+                  <div className="flex-1" />
+                  <div className="flex items-center gap-2">
+                    <Switch checked={pm.is_active} onCheckedChange={() => togglePm(pm)} />
+                    <Button variant="ghost" size="icon" onClick={() => startEdit(pm)} className="w-full sm:w-auto">
+                      <Pencil className="h-4 w-4" />
+                    </Button>
+                    <Button variant="ghost" size="icon" className="text-destructive" onClick={() => deletePm(pm._id)}>
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
+                  </div>
                 </div>
               </div>
             ))}
+          </div>
+        </TabsContent>
+        <TabsContent value="history" className="mt-6">
+          <div>
+            {allOrders.length === 0 ? (
+              <p className="text-muted-foreground text-center py-12">No historical orders.</p>
+            ) : (
+              <div className="grid gap-4">
+                {allOrders
+                  .filter(o => ["completed", "cancelled"].includes(o.status))
+                  .sort((a,b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+                  .map(order => (
+                    <Card key={order._id} className="card-shadow">
+                      <CardHeader className="pb-2">
+                        <div className="flex items-center justify-between">
+                          <CardTitle className="text-lg">Order #{order.order_number}</CardTitle>
+                          <Badge variant={order.status === "completed" ? "secondary" : "destructive"}>{order.status}</Badge>
+                        </div>
+                        <p className="text-xs text-muted-foreground">{new Date(order.created_at).toLocaleString()}</p>
+                      </CardHeader>
+                      <CardContent>
+                        <div className="space-y-1 mb-2">
+                          {order.items?.map((oi: any) => (
+                            <div key={oi._id || oi.menu_item_id?._id} className="text-sm">
+                              {oi.quantity}x {oi.menu_item_id?.name || "Unknown"} — ${(oi.unit_price * oi.quantity).toFixed(2)}
+                            </div>
+                          ))}
+                        </div>
+                        <div className="font-bold">Total: ${Number(order.total_price).toFixed(2)}</div>
+                      </CardContent>
+                    </Card>
+                  ))}
+              </div>
+            )}
           </div>
         </TabsContent>
       </Tabs>

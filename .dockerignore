@@ -1,0 +1,14 @@
+node_modules
+dist
+.env
+server/.env
+*.log
+.git
+.vscode
+README.md
+Dockerfile
+docker-compose.yml
+brain
+trash
+temp
+tmp

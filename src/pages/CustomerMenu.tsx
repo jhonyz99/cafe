@@ -9,7 +9,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Plus, ShoppingCart, Utensils } from "lucide-react";
+import { Plus, Search, ShoppingCart, Utensils, X } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { Link, useNavigate } from "react-router-dom";
 import type { MenuItem } from "@/types";
@@ -22,6 +22,7 @@ export default function CustomerMenu() {
   const { addItem, itemCount, getPlates } = useCart();
   const { toast } = useToast();
   const navigate = useNavigate();
+  const [searchQuery, setSearchQuery] = useState("");
 
   const [selectedItem, setSelectedItem] = useState<MenuItem | null>(null);
   const [addMode, setAddMode] = useState<"individual" | "plate">("individual");
@@ -42,8 +43,9 @@ export default function CustomerMenu() {
 
   useEffect(() => {
     fetchMenu();
-
-    const socket = io("http://localhost:5000");
+    const socket = io(import.meta.env.VITE_API_URL?.replace('/api', '') || window.location.origin, {
+      auth: { token: localStorage.getItem("token") }
+    });
 
     socket.on("menu_update", () => {
       fetchMenu();
@@ -76,7 +78,13 @@ export default function CustomerMenu() {
     setAddMode("individual");
   };
 
-  const categories = [...new Set(items.map(i => i.category))];
+  const filteredItems = items.filter(item =>
+    item.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    item.description?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    item.category.toLowerCase().includes(searchQuery.toLowerCase())
+  );
+
+  const categories = [...new Set(filteredItems.map(i => i.category))];
   const plates = getPlates();
 
   return (
@@ -95,6 +103,30 @@ export default function CustomerMenu() {
         )}
       </div>
 
+      <div className="mb-8 flex flex-col sm:flex-row gap-4 items-center justify-between bg-card/30 p-4 rounded-xl backdrop-blur-sm border border-border/50">
+        <div className="relative w-full sm:max-w-md">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+          <Input
+            placeholder="Search for your favorite dishes..."
+            className="pl-10 pr-10 h-11 bg-background/50 border-none card-shadow"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+          />
+          {searchQuery && (
+            <button
+              onClick={() => setSearchQuery("")}
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
+        </div>
+        <div className="flex items-center gap-2 text-sm text-muted-foreground whitespace-nowrap">
+          <Utensils className="h-4 w-4" />
+          <span>Showing {filteredItems.length} items</span>
+        </div>
+      </div>
+
       {loading ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
           {[...Array(8)].map((_, i) => (
@@ -110,50 +142,50 @@ export default function CustomerMenu() {
                 {cat}
               </h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-                {items.filter(i => i.category === cat).map(item => (
+                {filteredItems.filter(i => i.category === cat).map(item => (
                   <div key={item._id} className="overflow-hidden card-shadow hover:card-hover-shadow transition-shadow group">
                     <Card>
-                    {item.image_url && (
-                      <div className="h-48 overflow-hidden">
-                        <img
-                          src={item.image_url}
-                          alt={item.name}
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                        />
-                      </div>
-                    )}
-                    {!item.image_url && (
-                      <div className="h-48 hero-gradient flex items-center justify-center">
-                        <span className="text-4xl">🍽️</span>
-                      </div>
-                    )}
-                    <CardContent className="p-4">
-                      <div className="flex items-start justify-between">
-                        <div>
-                          <h3 className="font-semibold">{item.name}</h3>
-                          {item.description && (
-                            <p className="text-sm text-muted-foreground mt-1 line-clamp-2">{item.description}</p>
-                          )}
+                      {item.image_url && (
+                        <div className="h-48 overflow-hidden">
+                          <img
+                            src={item.image_url}
+                            alt={item.name}
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                          />
                         </div>
-                        <Badge variant="secondary" className="font-bold text-base ml-2">
-                          ${item.price.toFixed(2)}
-                        </Badge>
-                      </div>
-                      <Button
-                        size="sm"
-                        className="w-full mt-3"
-                        onClick={() => {
-                          if (!user) {
-                            toast({ title: "Please sign in", description: "You need an account to place orders.", variant: "destructive" });
-                            navigate("/auth");
-                            return;
-                          }
-                          setSelectedItem(item);
-                        }}
-                      >
-                        <Plus className="mr-1 h-4 w-4" /> {user ? "Add to Cart" : "Sign in to Order"}
-                      </Button>
-                    </CardContent>
+                      )}
+                      {!item.image_url && (
+                        <div className="h-48 hero-gradient flex items-center justify-center">
+                          <span className="text-4xl">🍽️</span>
+                        </div>
+                      )}
+                      <CardContent className="p-4">
+                        <div className="flex items-start justify-between">
+                          <div>
+                            <h3 className="font-semibold">{item.name}</h3>
+                            {item.description && (
+                              <p className="text-sm text-muted-foreground mt-1 line-clamp-2">{item.description}</p>
+                            )}
+                          </div>
+                          <Badge variant="secondary" className="font-bold text-base ml-2">
+                            ${item.price.toFixed(2)}
+                          </Badge>
+                        </div>
+                        <Button
+                          size="sm"
+                          className="w-full mt-3"
+                          onClick={() => {
+                            if (!user) {
+                              toast({ title: "Please sign in", description: "You need an account to place orders.", variant: "destructive" });
+                              navigate("/auth");
+                              return;
+                            }
+                            setSelectedItem(item);
+                          }}
+                        >
+                          <Plus className="mr-1 h-4 w-4" /> {user ? "Add to Cart" : "Sign in to Order"}
+                        </Button>
+                      </CardContent>
                     </Card>
                   </div>
                 ))}
@@ -232,9 +264,14 @@ export default function CustomerMenu() {
         </DialogContent>
       </Dialog>
 
-      {!loading && items.length === 0 && (
-        <div className="text-center py-20 text-muted-foreground">
-          <p className="text-lg">No menu items available right now.</p>
+      {!loading && filteredItems.length === 0 && (
+        <div className="text-center py-20 bg-card/20 rounded-2xl border border-dashed border-border mt-8">
+          <div className="bg-primary/10 w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-4">
+            <Search className="h-8 w-8 text-primary" />
+          </div>
+          <h3 className="text-lg font-semibold">No items found</h3>
+          <p className="text-muted-foreground">Try adjusting your search to find what you're looking for.</p>
+          <Button variant="link" onClick={() => setSearchQuery("")} className="mt-2">Clear search</Button>
         </div>
       )}
     </div>

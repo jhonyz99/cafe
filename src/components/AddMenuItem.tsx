@@ -33,7 +33,8 @@ export default function AddMenuItem({ onItemAdded }: { onItemAdded: () => void }
                 const { data } = await api.post("/upload", formData, {
                     headers: { "Content-Type": "multipart/form-data" },
                 });
-                imageUrl = `http://localhost:5000${data.filePath}`;
+                const backendUrl = import.meta.env.VITE_API_URL?.replace('/api', '') || window.location.origin;
+                imageUrl = `${backendUrl}${data.filePath}`;
             }
 
             await api.post("/menu", {

@@ -63,10 +63,15 @@
   }
 
   body {
-    @apply bg-background text-foreground font-body antialiased;
+    @apply bg-transparent text-foreground font-body antialiased;
   }
 
-  h1, h2, h3, h4, h5, h6 {
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
     @apply font-display;
   }
 }
@@ -75,12 +80,35 @@
   .hero-gradient {
     background: var(--hero-gradient);
   }
+
   .card-shadow {
     box-shadow: var(--card-shadow);
   }
+
   .card-hover-shadow {
     box-shadow: var(--card-hover-shadow);
   }
+
+  .dot-grid {
+    background-image: radial-gradient(hsl(var(--primary) / 0.15) 1px, transparent 1px);
+    background-size: 24px 24px;
+  }
+}
+
+@keyframes fall {
+  0% {
+    transform: translateY(0) rotate(0deg);
+  }
+
+  100% {
+    transform: translateY(110vh) rotate(360deg);
+  }
+}
+
+.animate-fall {
+  animation-name: fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
 }
 
 /* Dark mode variable overrides when `dark` class is present on <html> */

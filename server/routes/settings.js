@@ -37,6 +37,13 @@ router.put('/:key', auth, role(['admin']), validate(settingSchema), async (req, 
             { value, updated_at: Date.now() },
             { upsert: true, new: true }
         );
+
+        // Emit socket update
+        const io = req.app.get('io');
+        if (io) {
+            io.emit('setting_update', { key: req.params.key, value });
+        }
+
         res.json(setting);
     } catch (err) {
         res.status(500).send('Server error');

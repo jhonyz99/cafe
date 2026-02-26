@@ -1,4 +1,5 @@
 import { useState, useEffect, createContext, useContext, ReactNode } from "react";
+import { io } from "socket.io-client";
 import api from "@/lib/api";
 
 export interface User {
@@ -49,6 +50,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
     initAuth();
   }, []);
+
+  useEffect(() => {
+    if (!user) return;
+
+    const token = localStorage.getItem("token");
+    const socket = io(import.meta.env.VITE_API_URL?.replace('/api', '') || window.location.origin, {
+      auth: { token }
+    });
+
+    socket.on("force_logout", (data: { reason: string }) => {
+      alert(`Session Ended: ${data.reason}`);
+      signOut();
+      window.location.href = "/auth";
+    });
+
+    return () => {
+      socket.disconnect();
+    };
+  }, [user?.id]);
 
   const signUp = async (email: string, password: string, fullName: string, role: string = 'customer') => {
     try {

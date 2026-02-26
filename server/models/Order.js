@@ -23,9 +23,17 @@ const orderSchema = new mongoose.Schema({
 // Auto-increment order_number (1-199 wrap around)
 orderSchema.pre('save', async function () {
     if (!this.order_number) {
-        const lastOrder = await this.constructor.findOne().sort({ created_at: -1 });
-        let nextNumber = lastOrder ? lastOrder.order_number + 1 : 1;
-        if (nextNumber > 199) nextNumber = 1;
+        // Reset numbering every calendar day. Find the most recent order created today
+        const startOfToday = new Date();
+        startOfToday.setHours(0, 0, 0, 0);
+
+        const lastOrderToday = await this.constructor.findOne({ created_at: { $gte: startOfToday } }).sort({ created_at: -1 });
+
+        let nextNumber = lastOrderToday ? (lastOrderToday.order_number || 0) + 1 : 1;
+
+        // Safety cap: keep numbers reasonable
+        if (nextNumber < 1) nextNumber = 1;
+
         this.order_number = nextNumber;
     }
 });

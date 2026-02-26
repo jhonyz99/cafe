@@ -36,14 +36,14 @@ export default function OrderStatus() {
   useEffect(() => {
     fetchVoiceSettings();
     fetchOrders();
-    const socket = io("http://localhost:5000");
+    const socket = io(import.meta.env.VITE_API_URL?.replace('/api', '') || window.location.origin);
 
-    socket.on("order_update", (data) => {
-      console.log("Order updated sync:", data);
+    socket.on("order_update_public", (data) => {
+      console.log("Public order update received:", data);
       fetchOrders();
     });
 
-    socket.on("new_order", () => fetchOrders());
+    socket.on("new_order_public", () => fetchOrders()); // Added sanity listener if needed
 
     return () => {
       socket.disconnect();
@@ -52,10 +52,18 @@ export default function OrderStatus() {
 
   const playSequence = async (paths: string[]) => {
     console.log("Playing sequence:", paths);
+    const getFullUrl = (path: string) => {
+      if (!path) return '';
+      // If the path is already a full URL, return as-is
+      if (path.startsWith('http://') || path.startsWith('https://') || path.startsWith('data:')) return path;
+      const backendUrl = import.meta.env.VITE_API_URL?.replace('/api', '') || window.location.origin || 'http://localhost:5000';
+      return `${backendUrl}${path}`;
+    };
+
     for (const path of paths) {
       if (!path) continue;
       await new Promise((resolve) => {
-        const audio = new Audio(`http://localhost:5000${path}`);
+        const audio = new Audio(getFullUrl(path));
         audio.onended = () => {
           console.log("Audio finished:", path);
           resolve(true);
@@ -84,7 +92,7 @@ export default function OrderStatus() {
 
       const sequence: string[] = [];
       if (voiceSettings.prefix) sequence.push(voiceSettings.prefix);
-      sequence.push(`/api/voice/tts?text=${nextOrder.order_number}`);
+      sequence.push(`/api/voice/tts?text=${encodeURIComponent(nextOrder.order_number)}`);
       if (voiceSettings.suffix) sequence.push(voiceSettings.suffix);
 
       if (sequence.length > 0) {

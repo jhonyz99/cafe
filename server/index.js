@@ -6,7 +6,9 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { createServer } from 'http';
 import { Server } from 'socket.io';
+import jwt from 'jsonwebtoken';
 import os from 'os';
+import fs from 'fs';
 
 // Routes
 import authRoutes from './routes/auth.js';
@@ -40,17 +42,19 @@ const SALT_ROUNDS = parseInt(process.env.BCRYPT_SALT_ROUNDS) || 12;
 
 
 // Security Middleware
-// Allow the frontend (different origin/port) to embed images served by this backend.
 app.use(helmet({
+    contentSecurityPolicy: {
+        directives: {
+            ...helmet.contentSecurityPolicy.getDefaultDirectives(),
+            "upgrade-insecure-requests": null,
+        },
+    },
     crossOriginResourcePolicy: { policy: 'cross-origin' }
-})); // Set security HTTP headers
+}));
 
 // CORS Configuration
-// Allow access from any origin in development so devices on the same LAN can reach the API.
 const corsOptions = {
-    origin: process.env.NODE_ENV === 'production'
-        ? ["https://your-domain.com"] // Placeholder for production
-        : true,
+    origin: true, // Allow all origins to make testing on LAN/IP easier
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
     credentials: true
 };
@@ -87,7 +91,6 @@ const PORT = process.env.PORT || 5000;
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const uploadsDir = path.join(__dirname, 'uploads');
-import fs from 'fs';
 if (!fs.existsSync(uploadsDir)) {
     fs.mkdirSync(uploadsDir);
 }
@@ -141,12 +144,67 @@ app.use('/api/payment-methods', paymentMethodsRoutes);
 app.use('/api/settings', settingsRoutes);
 app.use('/api/voice', voiceRoutes);
 
-// Socket.io
+// Static folder for frontend in production
+if (process.env.NODE_ENV === 'production') {
+    const frontendDist = path.join(__dirname, '..', 'dist');
+    if (fs.existsSync(frontendDist)) {
+        app.use(express.static(frontendDist));
+        app.get('*', (req, res) => {
+            // Only serve index.html for non-API and non-asset requests
+            if (!req.path.startsWith('/api/') && !req.path.includes('.')) {
+                res.sendFile(path.join(frontendDist, 'index.html'));
+            }
+        });
+    }
+}
+
+// Centralized Error Handling Middleware
+app.use((err, req, res, next) => {
+    console.error('API Error:', err.stack);
+
+    const statusCode = err.status || 500;
+    const message = process.env.NODE_ENV === 'production'
+        ? 'An unexpected error occurred. Please try again later.'
+        : err.message;
+
+    res.status(statusCode).json({
+        error: message,
+        stack: process.env.NODE_ENV === 'production' ? null : err.stack
+    });
+});
+
+// Socket.io Authentication Middleware
+io.use((socket, next) => {
+    const token = socket.handshake.auth.token;
+    if (!token) {
+        // Allow unauthenticated connection for public status boards
+        socket.user = { role: 'guest', id: 'guest' };
+        return next();
+    }
+    try {
+        const decoded = jwt.verify(token, process.env.JWT_SECRET);
+        socket.user = decoded;
+        next();
+    } catch (err) {
+        // If token is provided but invalid, reject
+        next(new Error('Authentication error: Invalid token'));
+    }
+});
+
 io.on('connection', (socket) => {
-    console.log('A user connected');
+    const { id, role } = socket.user;
+    console.log(`User connected: ${id} (${role})`);
+
+    // Join rooms for targeted emissions
+    if (role === 'chef' || role === 'cashier' || role === 'admin') {
+        socket.join('staff');
+    }
+    if (id !== 'guest') {
+        socket.join(`user_${id}`);
+    }
 
     socket.on('disconnect', () => {
-        console.log('User disconnected');
+        console.log(`User disconnected: ${id}`);
     });
 });
 

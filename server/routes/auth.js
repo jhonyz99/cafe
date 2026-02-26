@@ -61,6 +61,12 @@ router.post('/register', registerLimiter, validate(registerSchema), async (req, 
 
         await user.save();
 
+        // Emit socket event for new user registration (for admins)
+        const io = req.app.get('io');
+        if (io) {
+            io.to('staff').emit('new_user', { id: user.id, email: user.email, full_name: user.full_name, role: user.role, created_at: user.created_at });
+        }
+
         const token = jwt.sign({ id: user.id, role: user.role }, process.env.JWT_SECRET, { expiresIn: '1h' });
         res.json({ token, user: { id: user.id, email: user.email, role: user.role, full_name: user.full_name } });
     } catch (err) {
@@ -236,6 +242,79 @@ router.put('/profile', auth, validate(profileSchema), async (req, res) => {
         res.json(updatedUser);
     } catch (err) {
         console.error('Update Profile Error:', err);
+        res.status(500).send('Server error');
+    }
+});
+
+// Get Customer List (Admin only)
+router.get('/customers', auth, async (req, res) => {
+    try {
+        const currentUser = await User.findOne({ id: req.user.id });
+        if (currentUser.role !== 'admin') {
+            return res.status(403).json({ error: 'Access denied' });
+        }
+        const customers = await User.find({ role: 'customer' }).select('-password');
+        res.json(customers);
+    } catch (err) {
+        res.status(500).send('Server error');
+    }
+});
+
+// Delete Customer Account (Admin only)
+router.delete('/customers/:id', auth, async (req, res) => {
+    try {
+        const currentUser = await User.findOne({ id: req.user.id });
+        if (currentUser.role !== 'admin') {
+            return res.status(403).json({ error: 'Access denied' });
+        }
+        const target = await User.findOne({ id: req.params.id });
+        if (!target) return res.status(404).json({ error: 'User not found' });
+        if (target.role !== 'customer') {
+            return res.status(400).json({ error: 'Can only delete customer accounts via this endpoint' });
+        }
+        await User.deleteOne({ id: req.params.id });
+
+        // Emit socket events
+        const io = req.app.get('io');
+        if (io) {
+            io.to('staff').emit('user_update', { id: req.params.id, type: 'deleted' });
+            io.to(`user_${req.params.id}`).emit('force_logout', { reason: 'Account deleted by administrator' });
+        }
+
+        res.json({ msg: 'Customer account deleted' });
+    } catch (err) {
+        console.error(err);
+        res.status(500).send('Server error');
+    }
+});
+
+// Toggle Enable/Disable Customer Account (Admin only)
+router.patch('/customers/:id/toggle-active', auth, async (req, res) => {
+    try {
+        const currentUser = await User.findOne({ id: req.user.id });
+        if (currentUser.role !== 'admin') {
+            return res.status(403).json({ error: 'Access denied' });
+        }
+        const target = await User.findOne({ id: req.params.id });
+        if (!target) return res.status(404).json({ error: 'User not found' });
+        if (target.role !== 'customer') {
+            return res.status(400).json({ error: 'Can only manage customer accounts via this endpoint' });
+        }
+        target.is_active = !target.is_active;
+        await target.save();
+
+        // Emit socket events
+        const io = req.app.get('io');
+        if (io) {
+            io.to('staff').emit('user_update', { id: target.id, is_active: target.is_active, type: 'status_toggle' });
+            if (target.is_active === false) {
+                io.to(`user_${target.id}`).emit('force_logout', { reason: 'Account deactivated by administrator' });
+            }
+        }
+
+        res.json({ msg: `Account ${target.is_active ? 'enabled' : 'disabled'}`, user: { id: target.id, is_active: target.is_active } });
+    } catch (err) {
+        console.error(err);
         res.status(500).send('Server error');
     }
 });

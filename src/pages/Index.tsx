@@ -1,18 +1,61 @@
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Coffee, ChefHat, CreditCard, Monitor } from "lucide-react";
+import { ImageSlider } from "@/components/ImageSlider";
+import { io } from "socket.io-client";
+import api from "@/lib/api";
 import heroImage from "@/assets/hero-food.jpg";
 
 export default function Index() {
+  const [sliderImages, setSliderImages] = useState<string[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const fetchSliderImages = async () => {
+    try {
+      const { data } = await api.get("/settings/home-slider-images");
+      if (data && data.value && Array.isArray(data.value) && data.value.length > 0) {
+        setSliderImages(data.value);
+      } else {
+        setSliderImages([heroImage]);
+      }
+    } catch (error) {
+      console.error("Failed to fetch slider images", error);
+      setSliderImages([heroImage]);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchSliderImages();
+
+    const socket = io(import.meta.env.VITE_API_URL?.replace('/api', '') || window.location.origin);
+
+    socket.on("setting_update", (data: { key: string; value: any }) => {
+      if (data.key === "home-slider-images") {
+        if (data.value && Array.isArray(data.value) && data.value.length > 0) {
+          setSliderImages(data.value);
+        } else {
+          setSliderImages([heroImage]);
+        }
+      }
+    });
+
+    return () => {
+      socket.disconnect();
+    };
+  }, []);
+
   return (
     <div className="min-h-screen">
       {/* Hero */}
-      <section className="relative overflow-hidden">
+      <section className="relative overflow-hidden h-[70vh] md:h-[80vh]">
         <div className="absolute inset-0">
-          <img src={heroImage} alt="Delicious cafe food" className="w-full h-full object-cover" />
-          <div className="absolute inset-0 bg-gradient-to-r from-foreground/80 to-foreground/40" />
+          {!loading && <ImageSlider images={sliderImages} />}
+          <div className="absolute inset-0 bg-gradient-to-r from-foreground/80 to-foreground/40 pointer-events-none" />
         </div>
-        <div className="relative container py-32 md:py-44">
+        <div className="relative container h-full flex items-center">
           <div className="max-w-xl">
             <h1 className="font-display text-5xl md:text-6xl font-bold text-background mb-4 animate-slide-up">
               It's not just food,<br />

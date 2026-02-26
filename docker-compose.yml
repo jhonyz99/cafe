@@ -1,0 +1,30 @@
+services:
+  app:
+    image: jonyz1/cafeteria-connect:latest
+    build:
+      context: .
+      args:
+        - VITE_API_URL=/api
+    ports:
+      - "5000:5000"
+    environment:
+      - NODE_ENV=production
+      - MONGO_URI=mongodb://mongodb:27017/foodordering
+      - JWT_SECRET=your_jwt_secret_key_change_this_in_production
+      - PORT=5000
+      - SEED_ADMIN=true
+    depends_on:
+      - mongodb
+    volumes:
+      - uploads_data:/app/server/uploads
+
+  mongodb:
+    image: mongo:latest
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo_data:/data/db
+
+volumes:
+  mongo_data:
+  uploads_data:
